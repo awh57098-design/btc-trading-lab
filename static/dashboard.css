@@ -1,0 +1,47 @@
+.trade-dashboard{--bg:#0a101a;--panel:#101a2a;--line:#24334a}
+.dashboard-header{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:65px}
+.dashboard-header nav{display:flex;gap:6px;align-items:center}
+.dashboard-header nav a{padding:8px 12px;color:var(--muted);border-radius:8px;text-decoration:none;font-size:.875rem}
+.dashboard-header nav a[aria-current]{background:#23354c;color:var(--ink)}
+.dashboard-main{padding-top:20px;padding-bottom:36px}
+.quote-strip{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 24px;align-items:center;padding:17px 22px;margin-bottom:16px;background:linear-gradient(110deg,#15253a,#101b2b 75%)}
+.quote-strip h1{font-size:clamp(1.4rem,4vw,2.3rem);margin:0}
+.quote-strip p{margin:0}
+.quote-strip #live-trade-time{grid-column:1/-1;margin-top:6px}
+.quote-value{display:grid;text-align:right}
+.quote-value strong,.balance-grid dd{font-variant-numeric:tabular-nums}
+.quote-value strong{color:var(--gold);font-size:clamp(1.2rem,3.4vw,1.9rem);letter-spacing:-.035em}
+.trade-workspace{display:grid;grid-template-columns:minmax(0,1fr) 328px;gap:16px;align-items:start}
+.chart-column,.order-column,.trade-history{display:grid;gap:16px;min-width:0}
+.trade-dashboard .paper-section,.trade-dashboard #paper-account{margin:0}
+.trade-history{margin-top:16px}
+.trade-dashboard .auto-history{margin:0}
+.trade-dashboard .auto-history h3{margin-top:0}
+.graph-heading{align-items:start}
+.chart-range,.chart-filters,.marker-list,.order-switch,.order-presets{display:flex;gap:7px;flex-wrap:wrap}
+.chart-range button,.order-switch button,.order-presets button,.marker-list button{width:auto;margin:0;padding:5px 9px;background:#17253a;color:var(--ink);border:1px solid var(--line);font-size:.875rem}
+.chart-range button[aria-pressed=true],.order-switch button[aria-pressed=true],.marker-list button[aria-pressed=true]{background:#294663;border-color:#5480ad}
+.chart-filters{padding:9px 0 4px;gap:6px 15px;border-top:1px solid var(--line);margin-top:8px}
+.chart-filters label{display:flex;align-items:center;gap:5px;font-weight:500}
+.chart-filters input{width:auto;margin:0;accent-color:#8bc7ff}
+.ma-fast{color:#ffbd66}.ma-slow{color:#a7a6ff}
+.trade-dashboard #market-candles{height:clamp(255px,39vw,391px);cursor:crosshair}
+.trade-dashboard #market-candles.marker-hover{cursor:pointer}
+.trade-dashboard #market-volume{height:212px}
+.fill-detail{padding:9px 12px;border-left:2px solid #5a83ad;background:#101f31;min-height:42px}
+.marker-list{margin:8px 0}
+.marker-list .buy{color:#73e5ca}.marker-list .sell{color:#ffa7b2}
+.balance-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 0}
+.balance-grid dt{font-size:.875rem;color:var(--muted)}
+.balance-grid dd{font-size:1rem;font-weight:750;margin:2px 0 0}
+.trade-dashboard .paper-order-grid{grid-template-columns:1fr;margin-top:8px}
+.trade-dashboard .paper-order-grid form{border:0;padding:0}
+.trade-dashboard .paper-order-grid form[hidden]{display:none}
+.order-switch{margin-top:12px}
+.order-switch button{flex:1}
+.order-presets button:disabled{opacity:.5;cursor:default}
+.order-presets button:not(:disabled):hover{background:#294663}
+@media(max-width:900px){.trade-workspace{grid-template-columns:minmax(0,1fr) 276px}}
+@media(max-width:720px){.trade-workspace{grid-template-columns:1fr}.order-column{grid-row:2}.trade-dashboard .graph{padding:14px}}
+@media(max-width:450px){.quote-strip{padding:14px;gap:8px}.dashboard-header nav a{padding:7px}.trade-dashboard .chart-filters{gap:8px}}
+

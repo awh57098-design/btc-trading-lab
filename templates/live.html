@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>체결 실험실 | BTC 모의매매</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='paper-trade.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+<script defer src="{{ url_for('static', filename='live-quote.js') }}"></script>
+<script defer src="{{ url_for('static', filename='market-chart.js', v='overlays') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='market-basics.css') }}">
+<script defer src="{{ url_for('static', filename='market-basics.js') }}"></script>
+</head>
+<body class="trade-dashboard">
+<header><div class="shell dashboard-header">
+  <a href="{{ url_for('live_home') }}" class="brand"><span>₿</span> 체결 실험실</a>
+  <nav aria-label="사이트 메뉴">
+    <a href="{{ url_for('desk.board') }}">메인 거래</a>
+    <a href="{{ url_for('legacy_home') }}" aria-current="page">이전 BTC</a>
+    <a href="{{ url_for('home') }}">전략 실험</a>
+  </nav>
+</div></header>
+<main class="shell dashboard-main">
+<section id="live-quote" class="panel quote-strip" data-quote-url="{{ url_for('btc_quote') }}">
+  <div><p class="market">업비트 · BTC/KRW</p><h1>이전 BTC 계좌</h1></div>
+  <div class="quote-value"><span class="market">현재가</span><strong id="live-price">불러오는 중…</strong></div>
+  <p id="live-trade-time" class="muted small">최근 체결 시각 확인 중</p>
+  <dl class="market-metrics" aria-label="비트코인 시장 정보">
+    <div><dt>전일 종가 대비</dt><dd id="market-change">—</dd></div>
+    <div><dt>오늘 고가</dt><dd id="market-high">—</dd></div>
+    <div><dt>오늘 저가</dt><dd id="market-low">—</dd></div>
+    <div><dt>24시간 거래대금</dt><dd id="market-turnover">—</dd></div>
+  </dl>
+</section>
+<div class="trade-workspace">
+  <div class="chart-column">
+    <section class="panel graph" id="market-chart" data-chart-url="{{ url_for('market_chart') }}" data-markers-url="{{ url_for('trade_markers') }}">
+      <div class="graph-heading">
+        <div><h2>BTC/KRW 시세 그래프</h2><p class="muted small">완료된 1분봉 · 한국 시간</p></div>
+        <div class="chart-range" aria-label="차트 구간">
+          <button type="button" data-range="30" aria-pressed="false">30분</button>
+          <button type="button" data-range="60" aria-pressed="false">1시간</button>
+          <button type="button" data-range="120" aria-pressed="true">2시간</button>
+        </div>
+      </div>
+      <div class="chart-filters" aria-label="차트 표시 설정">
+        <label><input type="checkbox" data-chart-filter="ma5" checked><span class="ma-fast">5분 평균</span></label>
+        <label><input type="checkbox" data-chart-filter="ma20" checked><span class="ma-slow">20분 평균</span></label>
+        <label><input type="checkbox" data-chart-filter="manual" checked><span>● 직접 매매</span></label>
+        <label><input type="checkbox" data-chart-filter="auto" checked><span>◆ 자동매매</span></label>
+      </div>
+      <canvas id="market-candles" role="img" aria-label="1분봉과 이동평균, 직접 및 자동 매매 체결 위치"></canvas>
+      <p id="candle-readout" class="muted small">봉 위에 마우스를 올리면 시가·고가·저가·종가가 표시돼요.</p>
+      <div id="marker-list" class="marker-list" aria-label="현재 차트 구간의 내 체결"></div>
+      <p id="marker-detail" class="fill-detail small" aria-live="polite">체결 표시나 아래 체결 버튼을 선택하면 체결가와 이유가 나와요.</p>
+      <p id="market-chart-status" class="muted small" role="status">시세를 불러오는 중…</p>
+    </section>
+    <div class="public-market" id="public-market" data-book-url="{{ url_for('market_order_book') }}">
+      <section class="panel graph">
+        <div class="graph-heading"><h2>호가창</h2><span id="book-time" class="muted small">조회 중</span></div>
+        <p class="muted small">현재 시장에 대기 중인 주문</p>
+        <table class="depth-table"><thead><tr><th>가격 (원)</th><th>잔량 (BTC)</th></tr></thead>
+          <tbody id="asks"></tbody>
+          <tbody><tr class="spread"><td colspan="2" id="book-spread">매수·매도 가격 차이 —</td></tr></tbody>
+          <tbody id="bids"></tbody>
+        </table>
+      </section>
+      <section class="panel graph">
+        <div class="graph-heading"><h2>시장 체결</h2><span id="tape-time" class="muted small">조회 중</span></div>
+        <p class="muted small">업비트 시장에서 방금 거래된 가격과 수량</p>
+        <table class="depth-table"><thead><tr><th>시간</th><th>가격 (원)</th><th>수량 (BTC)</th></tr></thead><tbody id="market-tape"></tbody></table>
+      </section>
+    </div>
+
+    <section class="panel graph" aria-labelledby="market-volume-title">
+      <h2 id="market-volume-title">매물대</h2>
+      <p class="muted small">최근 업비트 체결을 가격대별로 합산한 BTC 거래량</p>
+      <canvas id="market-volume" role="img" aria-label="가격대별 BTC 체결량 그래프"></canvas>
+      <p id="volume-summary" class="muted small"></p>
+    </section>
+  </div>
+  <aside class="order-column" aria-label="모의 계좌와 주문">
+    <section id="paper-account" class="panel graph" aria-label="내 모의 계좌">
+      <h2>직접 매매 계좌</h2>
+      <p class="account-value" data-valuation data-cash="{{ cash_display }}" data-btc="{{ btc_display }}"><span>총 평가액</span> <strong data-equity>—</strong> <small data-return></small></p>
+      <dl class="balance-grid"><div><dt>가상 원화</dt><dd>{{ cash_display }}원</dd></div><div><dt>보유 BTC</dt><dd>{{ btc_display }} BTC</dd></div></dl>
+    </section>
+    <section class="panel graph paper-section" aria-labelledby="paper-order-title">
+  <h2 id="paper-order-title">직접 매매</h2>
+  <p class="muted small">업비트 최근 체결가로 가상 주문을 처리해요. 수수료는 거래 금액의 0.05%이며 원 단위로 올림해요.</p>
+  {% if error %}
+    <p class="paper-feedback paper-error" role="alert">{{ error }}</p>
+  {% elif trade_done %}
+    <p class="paper-feedback" role="status">모의 주문이 체결됐어요. 잔고와 거래 내역을 확인해 보세요.</p>
+  {% endif %}
+  <div class="order-switch" data-last-side="{{ last_side }}" aria-label="주문 방향">
+    <button type="button" data-order-mode="buy" aria-pressed="true">매수</button>
+    <button type="button" data-order-mode="sell" aria-pressed="false">매도</button>
+  </div>
+  <div class="paper-order-grid">
+    <form data-order-panel="buy" action="{{ url_for('place_paper_order') }}" method="post">
+      <input type="hidden" name="order_token" value="{{ order_token }}">
+      <input type="hidden" name="side" value="buy">
+      <label for="paper-buy-amount">매수 금액 (원)</label>
+      <input id="paper-buy-amount" name="amount" type="number" inputmode="numeric" min="1" step="1" max="9999999999" placeholder="예: 100000" required>
+      <div class="order-presets" aria-label="매수 금액 바로 입력">
+        <button type="button" data-buy-amount="10000">1만 원</button>
+        <button type="button" data-buy-amount="50000">5만 원</button>
+        <button type="button" data-buy-amount="100000">10만 원</button>
+      </div>
+      <button type="submit">가상 매수</button>
+    </form>
+    <form data-order-panel="sell" action="{{ url_for('place_paper_order') }}" method="post">
+      <input type="hidden" name="order_token" value="{{ order_token }}">
+      <input type="hidden" name="side" value="sell">
+      <label for="paper-sell-amount">매도 수량 (BTC)</label>
+      <input id="paper-sell-amount" name="amount" type="text" inputmode="decimal" pattern="[0-9]{1,7}(\.[0-9]{1,8})?" placeholder="예: 0.001" required>
+      <div class="order-presets" aria-label="매도 수량 바로 입력">
+        <button type="button" data-btc-value="{{ btc_display }}" {% if btc_display == '0.00000000' %}disabled{% endif %}>전량 입력</button>
+      </div>
+      <button type="submit">가상 매도</button>
+    </form>
+  </div>
+</section>
+    <section id="auto-account" class="panel graph paper-section" aria-labelledby="auto-title">
+  <h2 id="auto-title">자동매매 계좌</h2>
+  <p class="account-value" data-valuation data-cash="{{ auto_cash }}" data-btc="{{ auto_btc }}"><span>총 평가액</span> <strong data-equity>—</strong> <small data-return></small></p>
+  <p>가상 원화 <strong>{{ auto_cash }}원</strong> · 비트코인 <strong>{{ auto_btc }} BTC</strong></p>
+  <p><strong>{{ '자동매매 실행 중' if auto_enabled else '자동매매 중지' }}</strong> · {{ auto_status }}</p>
+  {% if auto_checked %}<p class="muted small">마지막으로 판단한 1분봉 마감 시각 {{ auto_checked }} (KST) · 상태를 다시 보려면 새로고침해 주세요.</p>{% endif %}
+  <p class="muted small">완료된 1분봉으로 5분과 20분 평균 가격을 비교해요. 짧은 평균이 긴 평균을 위로 넘으면 10만 원 매수, 아래로 내려가면 보유 BTC를 매도해요. 수수료는 0.05%예요.</p>
+  <form class="auto-toggle" action="{{ url_for('toggle_automatic') }}" method="post">
+    <input type="hidden" name="order_token" value="{{ order_token }}">
+    <button type="submit" name="action" value="{{ 'stop' if auto_enabled else 'start' }}">{{ '자동매매 중지' if auto_enabled else '자동매매 시작' }}</button>
+  </form>
+</section>
+  </aside>
+</div>
+<div class="trade-history">
+  <section class="panel graph paper-section" aria-labelledby="paper-history-title">
+  <h2 id="paper-history-title">직접 매매 내역</h2>
+  {% if trades %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>체결 시각 (KST)</th><th>구분</th><th>체결가</th><th>수량 (BTC)</th><th>거래 금액</th><th>수수료</th></tr></thead>
+      <tbody>
+      {% for trade in trades %}
+        <tr>
+          <td>{{ trade.time }}</td>
+          <td>{{ "매수" if trade.side == "buy" else "매도" }}</td>
+          <td>{{ "{:,}".format(trade.price_krw) }}원</td>
+          <td>{{ trade.quantity }}</td>
+          <td>{{ "{:,}".format(trade.amount_krw) }}원</td>
+          <td>{{ "{:,}".format(trade.fee_krw) }}원</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted small">아직 체결된 주문이 없어요.</p>
+  {% endif %}
+</section>
+  <section class="panel graph paper-section auto-history">
+    <h3>자동매매 체결 내역</h3>
+    {% if auto_trades %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>체결 시각 (KST)</th><th>구분</th><th>체결가</th><th>수량 (BTC)</th><th>수수료</th><th>체결 이유</th></tr></thead>
+      <tbody>{% for trade in auto_trades %}
+        <tr><td>{{ trade.time }}</td><td>{{ "매수" if trade.side == "buy" else "매도" }}</td>
+            <td>{{ "{:,}".format(trade.price_krw) }}원</td><td>{{ trade.quantity }}</td>
+            <td>{{ "{:,}".format(trade.fee_krw) }}원</td><td>{{ trade.reason }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted small">아직 자동으로 체결된 주문이 없어요. 조건이 맞으면 이유가 여기 표시돼요.</p>{% endif %}
+  </section>
+</div>
+</main>
+</body>
+</html>
+

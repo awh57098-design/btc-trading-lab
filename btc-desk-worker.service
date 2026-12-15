@@ -1,0 +1,16 @@
+[Unit]
+Description=BTC Lab multi-market paper order worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/btc-lab
+ExecStart=/home/ubuntu/btc-lab/.venv/bin/python /home/ubuntu/btc-lab/desk_worker.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+

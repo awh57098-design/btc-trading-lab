@@ -1,0 +1,15 @@
+#paper-account,.paper-section{margin-top:16px}
+.paper-order-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
+.paper-order-grid form{display:grid;gap:8px;padding:14px;border:1px solid var(--line);border-radius:10px}
+.paper-order-grid button{margin:0}
+.paper-order-grid form:last-child button{background:var(--blue)}
+.paper-order-grid form:last-child button:hover{background:#9fd3ff}
+.paper-section .paper-feedback{margin:10px 0;color:#9fdec0}
+.paper-section .paper-error{color:#ffb0a7}
+.paper-section:last-child{margin-bottom:24px}
+@media(max-width:540px){.paper-order-grid{grid-template-columns:1fr}}
+
+.auto-toggle{max-width:240px}
+.auto-history td:last-child{min-width:220px;white-space:normal}
+#market-candles{height:260px}
+#market-volume{height:235px}

@@ -1,0 +1,16 @@
+.market-metrics{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.market-metrics dt,.account-value span{color:var(--muted);font-size:.875rem}
+.market-metrics dd{margin:2px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.account-value{display:grid;grid-template-columns:1fr auto;gap:0 6px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.account-value strong{font-variant-numeric:tabular-nums}
+.account-value small{grid-column:2;text-align:right}
+.public-market{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.public-market .graph{min-width:0}
+.depth-table{text-align:right;font-variant-numeric:tabular-nums}
+.depth-table th,.depth-table td{padding:3px 5px;border-bottom:0}
+.depth-table th:first-child,.depth-table td:first-child{text-align:left}
+.depth-table .spread td{padding:6px 5px;color:var(--muted);border-block:1px solid var(--line)}
+.market-up,.depth-table .bid{color:#73e5ca}.market-down,.depth-table .ask{color:#ffa7b2}
+@media(max-width:1120px) and (min-width:721px){.public-market{grid-template-columns:1fr}}
+@media(max-width:540px){.public-market,.market-metrics{grid-template-columns:1fr 1fr}.public-market{grid-template-columns:1fr}}
+

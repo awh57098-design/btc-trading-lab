@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/brand.svg"><title>체결 실험실 | BTC 모의매매</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="/static/experiment.css"><script defer src="/static/experiment.js"></script><script defer src="{{ url_for('static', filename='chart.js') }}"></script>
+</head>
+<body>
+<header><div class="shell bar"><a href="/" class="brand"><img width="32" height="32" alt="" src="/static/brand.svg"> 체결 실험실</a><span class="market">BTC / KRW · 일봉</span></div></header>
+<main class="shell">
+<nav class="legend" aria-label="사이트 메뉴">
+  <a class="blue" href="{{ url_for('live_home') }}"{% if request.endpoint == 'live_home' %} aria-current="page"{% endif %}>거래소</a><a class="blue" href="/desk#portfolio">투자 현황</a><a class="blue" href="/desk#review">AI 복기</a><a class="blue" href="/desk#radar">시장 레이더</a><a class="blue" href="/desk#arena">타임머신</a>
+  <a class="blue" href="{{ url_for('home') }}"{% if request.endpoint in ('home', 'get_run') %} aria-current="page"{% endif %}>전략 실험</a>
+</nav>
+<section class="intro">
+<p class="eyebrow">비트코인 자동 모의매매</p>
+<h1>매매 조건별 수익률 비교</h1>
+<p>수수료, 슬리피지, 주문 지연이 같은 이동평균 전략의 결과를 얼마나 바꾸는지 비교해 보세요.</p>
+</section>
+<div class="layout">
+<aside class="panel controls">
+<h2>실험 설정</h2>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{{ url_for('create_run') }}">
+<div class="fields">
+<div class="field">
+  <label for="field-start">시작일</label>
+  <input id="field-start" name="start" aria-describedby="help-start" type="date" min="{{ first }}" max="{{ last }}" value="{{ settings.start }}" required>
+  <p class="field-help" id="help-start">과거 시세로 모의매매를 시작할 날짜예요.</p>
+</div>
+<div class="field">
+  <label for="field-end">종료일</label>
+  <input id="field-end" name="end" aria-describedby="help-end" type="date" min="{{ first }}" max="{{ last }}" value="{{ settings.end }}" required>
+  <p class="field-help" id="help-end">이 날짜의 종가로 최종 자산을 계산해요.</p>
+</div>
+<div class="field wide">
+  <label for="field-cash">가상 자금 (원)</label>
+  <input id="field-cash" name="cash" aria-describedby="help-cash" type="number" min="10000" max="1000000000" value="{{ settings.cash }}" required>
+  <p class="field-help" id="help-cash">모의매매에 처음 넣는 가상의 돈이에요.</p>
+</div>
+<div class="field wide">
+  <label for="field-short">단기 이동평균 (일)</label>
+  <input id="field-short" name="short" aria-describedby="help-short" type="number" min="2" max="30" value="{{ settings.short }}" required>
+  <p class="field-help" id="help-short">최근 며칠의 종가를 평균 낼지 정해요. 5일이면 최근 5일의 평균이에요.</p>
+</div>
+<div class="field wide">
+  <label for="field-long">장기 이동평균 (일)</label>
+  <input id="field-long" name="long" aria-describedby="help-long" type="number" min="3" max="60" value="{{ settings.long }}" required>
+  <p class="field-help" id="help-long">더 긴 기간의 종가 평균이에요. 단기 평균이 이 값을 위로 넘으면 매수, 아래로 내려가면 매도 신호가 나와요.</p>
+</div>
+</div>
+<h3>비교할 체결 조건</h3>
+<div class="fields">
+<div class="field wide">
+  <label for="field-fee">수수료 (%)</label>
+  <input id="field-fee" name="fee" aria-describedby="help-fee" type="number" min="0" max="5" step="0.01" value="{{ settings.fee }}" required>
+  <p class="field-help" id="help-fee">사거나 팔 때 거래 금액에서 빠지는 비용이에요. 0.05%면 100만 원 거래에 500원이에요.</p>
+</div>
+<div class="field wide">
+  <label for="field-slip">슬리피지 (%)</label>
+  <input id="field-slip" name="slip" aria-describedby="help-slip" type="number" min="0" max="5" step="0.01" value="{{ settings.slip }}" required>
+  <p class="field-help" id="help-slip">예상 가격과 실제 거래 가격의 차이예요. 여기서는 매수가는 높이고 매도가는 낮춰 계산해요.</p>
+</div>
+<div class="field wide">
+  <label for="field-delay">추가 지연 (일)</label>
+  <input id="field-delay" name="delay" aria-describedby="help-delay" type="number" min="0" max="5" value="{{ settings.delay }}" required>
+  <p class="field-help" id="help-delay">기본 거래 시점인 다음 일봉 시가에서 더 기다릴 일수예요. 0이면 추가 대기 없이 거래해요.</p>
+</div>
+</div>
+<button type="submit">비교 실행</button>
+</form>
+<p class="muted small">실행 후 주소를 저장하면 최근 200건 범위에서 결과를 다시 열 수 있어요.</p>
+</aside>
+<section aria-label="실험 결과" class="results">
+{% if result %}
+{% set gap = result.gap %}
+<div class="metrics">
+<div class="panel metric"><span>기본 수익률</span><strong class="blue">{{ "%+.2f"|format(result.base.roi) }}%</strong><small>최대 낙폭 {{ "%.2f"|format(result.base.drawdown) }}%</small></div>
+<div class="panel metric"><span>조건 적용 수익률</span><strong class="gold">{{ "%+.2f"|format(result.real.roi) }}%</strong><small>최대 낙폭 {{ "%.2f"|format(result.real.drawdown) }}%</small></div>
+<div class="panel metric"><span>수익률 차이</span><strong>{{ "%+.2f"|format(gap) }}<i> %p</i></strong><small>조건 적용 − 기본</small></div>
+</div>
+<dl class="metric-help" aria-label="결과 용어 설명">
+  <div>
+    <dt>최대 낙폭</dt>
+    <dd>실험 중 자산이 이전 최고점에서 가장 크게 떨어진 비율이에요. 예를 들어 100만 원까지 올랐다가 80만 원까지 떨어졌다면, 그때의 낙폭은 20%예요.</dd>
+  </div>
+  <div>
+    <dt>수익률 차이 (%p)</dt>
+    <dd>조건 적용 수익률에서 기본 수익률을 뺀 값이에요. 기본이 10%, 조건 적용이 7%라면 차이는 −3%p(퍼센트포인트)예요.</dd>
+  </div>
+</dl>
+<section class="panel graph">
+<div class="graph-heading"><div><h2>자산 변화</h2><p class="muted small">{{ result.days[0] }} ~ {{ result.days[-1] }} · KRW</p></div><div class="legend"><span class="blue">● 기본</span><span class="gold">● 조건 적용</span></div></div>
+<canvas id="curve" aria-label="기본과 조건 적용 시뮬레이션의 원화 자산 변화" role="img" data-chart='{{ {"days":result.days, "base":result.base.curve, "real":result.real.curve, "initial":settings.cash}|tojson }}'></canvas>
+<p id="chart-values" class="muted small" aria-live="off">그래프에 마우스를 올리면 날짜별 자산을 볼 수 있어요.</p>
+</section>
+<section class="panel detail">
+<h2>신호별 체결 비교</h2>
+{% if result.isolated %}
+<div class="impact">
+<p class="muted small">요인을 하나씩 적용했을 때 기본 대비 수익률 변화</p>
+<ul aria-label="체결 요인별 수익률 변화">
+{% for factor in result.isolated %}
+<li>{{ factor.label }} <strong>{{ "%+.2f"|format(factor.gap) }} %p</strong></li>
+{% endfor %}
+</ul>
+<p class="muted small">각 요인의 단독 실험 결과이며 합계는 전체 변화와 다를 수 있어요.</p>
+</div>
+{% endif %}
+<p class="muted small">기본 {{ result.base.count }}건 · 조건 적용 {{ result.real.count }}건</p>
+{% if result.largest %}
+<p class="callout">체결가 차이 최대 <strong>{{ "%+.2f"|format(result.largest.price_gap) }}%</strong> · {{ result.largest.signal }} {{ result.largest.side }} 신호</p>
+{% endif %}
+{% if result.trades %}
+<div class="table-wrap"><table>
+<thead><tr><th>신호일</th><th>방향</th><th>기본 체결</th><th>조건 적용 체결</th><th>체결가 차이</th></tr></thead>
+<tbody>
+{% for t in result.trades %}
+<tr><td>{{ t.signal }}</td><td>{{ t.side }}</td>
+{% for fill in [t.base, t.real] %}
+<td>{% if fill %}{{ fill.day }}<br><strong>{{ "{:,.0f}".format(fill.price) }}원</strong>{% if fill.fee %}<br><small>수수료 {{ "{:,.0f}".format(fill.fee) }}원</small>{% endif %}{% else %}미체결{% endif %}</td>
+{% endfor %}
+<td>{% if t.price_gap is not none %}{{ "%+.2f"|format(t.price_gap) }}%{% else %}—{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p>이 기간에 이동평균 교차 신호가 없어요.</p>{% endif %}
+</section>
+{% else %}<section class="panel detail"><h2>실험 결과</h2><p class="muted">설정을 확인하고 다시 실행해 주세요.</p></section>{% endif %}
+</section>
+</div>
+<footer><p>시세 출처 <a href="https://docs.upbit.com/kr/reference/list-candles-days">업비트 BTC/KRW 일봉</a> · 날짜 기준 UTC · 이용 가능 {{ first }} ~ {{ last }}</p>
+<p>신호는 종가로 계산하고 기본 주문은 다음 일봉 시가에 체결합니다. 매수는 전액, 매도는 보유량 전부를 사용하며 기간 종료 시 보유분은 종가로 평가합니다.</p></footer>
+</main>
+</body></html>
+
