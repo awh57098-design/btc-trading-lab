@@ -1,0 +1,7 @@
+[Unit]
+Description=Maintain BTC Lab TLS on this EC2 public IP
+Wants=network-online.target nginx.service
+After=network-online.target nginx.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/btc-https

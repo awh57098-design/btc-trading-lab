@@ -1,0 +1,42 @@
+#!/bin/bash
+set -eu
+token=$(curl -fsS --max-time 4 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+ip=$(curl -fsS --max-time 4 -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/public-ipv4)
+[[ $ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+site=/etc/nginx/sites-available/btc-lab
+cert=/etc/letsencrypt/live/$ip
+if ! grep -Fq "https://$ip\$request_uri" "$site"; then
+cat > "$site" <<'EOF'
+server {
+    listen 80 default_server;
+    server_name _;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/btc-acme; }
+    location / { return 503; }
+}
+EOF
+nginx -t && systemctl reload nginx
+fi
+/opt/btc-certbot/bin/certbot certonly --non-interactive --agree-tos --register-unsafely-without-email --preferred-profile shortlived --webroot --webroot-path /var/www/btc-acme --ip-address "$ip" --cert-name "$ip" --keep-until-expiring
+test -s "$cert/fullchain.pem"
+cat > "$site" <<EOF
+server {
+    listen 80 default_server;
+    server_name _;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/btc-acme; }
+    location / { return 308 https://$ip\$request_uri; }
+}
+server {
+    listen 443 ssl default_server;
+    server_name $ip;
+    ssl_certificate $cert/fullchain.pem;
+    ssl_certificate_key $cert/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $ip;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Real-IP \$remote_addr;
+    }
+}
+EOF
+nginx -t && systemctl reload nginx

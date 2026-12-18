@@ -4,6 +4,45 @@
 <input type="hidden" name="action" value="{{ action }}">
 {%- endmacro %}
 {% macro cash(value) -%}{{ "{:,}".format(value) }}원{%- endmacro %}
+{% macro worth(v) -%}{{ cash(v) if v is not none else '시세 대기' }}{%- endmacro %}
+{% macro gain(v) -%}
+{% if v is none %}—{% else %}<b class="{{ 'rise' if v>0 else 'fall' if v<0 else '' }}">{{ "{:+,}".format(v) if v else "0" }}원</b>{% endif %}
+{%- endmacro %}
+{% macro close_button(row) %}
+<form method="post" action="/desk/action" class="exit-position" data-title="{{row.market[4:]}} {{'롱' if row.direction=='long' else '숏'}} {{row.leverage}}×">
+{{ fields('close',row.market) }}<input type="hidden" name="id" value="{{row.id}}">
+<button type="submit">{{row.market[4:]}} 포지션 종료</button></form>
+{% endmacro %}
+{% macro balances() %}
+<div class="allocation">
+  <div class="allocation-head"><h2>내 돈이 들어간 곳</h2><button class="newround" type="button" data-restart>처음부터 다시 시작</button><span>총 투입금 <b>{{ cash(data.capital) }}</b></span></div>
+  <div class="allocation-grid">
+    <div><small>바로 쓸 수 있는 원화</small><strong>{{ cash(data.cash_available) }}</strong></div>
+    <div><small>매수 대기 중인 원화</small><strong>{{ cash(data.cash-data.cash_available) }}</strong></div>
+    <div><small>투자 중인 원금</small><strong>{{ cash(data.invested) }}</strong></div>
+    <div><small>현재 총자산</small><strong>{{ worth(valuation) }}</strong></div>
+  </div>
+  {% if data.basis or data.pending or data.positions|selectattr('status','equalto','open')|list %}
+  <div class="where labels"><span>종목과 보유 수량</span><span>투자 원금</span><span>현재 평가액</span><span>평가 손익</span></div>
+  {% for m,cost in data.basis.items() %}
+    {% set v=spot_values[m] %}
+    <div class="where"><a href="/desk?market={{m}}">{{ markets[m] }} · {{m[4:]}}<small>{{qty(data.holdings[m])}} {{m[4:]}}{% if data.pending.get(m,{}).get('selling') %} · 매도 대기 {{qty(data.pending[m].selling)}}{% endif %}</small></a>
+    <strong>{{cash(cost)}}</strong><span>{{worth(v)}}</span><span>{{gain(v-cost if v is not none else none)}}</span></div>
+  {% endfor %}
+  {% for r in data.positions if r.status=='open' %}
+    {% set pnl=position_pnl.get(r.id) %}
+    <div class="where"><a href="#desk-positions">{{r.market[4:]}} · {{'롱' if r.direction=='long' else '숏'}} {{r.leverage}}×<small>레버리지 증거금</small></a>
+    <strong>{{cash(r.margin)}}</strong><span>{{worth(r.margin+pnl if pnl is not none else none)}}</span><span>{{gain(pnl)}}{{close_button(r)}}</span></div>
+  {% endfor %}
+  {% for m,r in data.pending.items() if r.cash %}
+    <div class="where"><a href="#desk-orders">{{m[4:]}} 매수 대기<small>예약금 {{cash(r.cash)}}</small></a><span>미체결</span><span>—</span><span>—</span></div>
+  {% endfor %}
+  {% else %}<p>보유한 코인이나 대기 주문이 없어요. 매수하면 종목별 투자 원금과 손익이 여기에 표시돼요.</p>{% endif %}
+  {% if data.exits or data.positions or data.difference %}
+  <p class="settled">누적 실현 손익 {{gain(data.realized)}}{% if data.entry_fees %} · 열린 포지션 진입 수수료 {{cash(data.entry_fees)}}{% endif %}{% if data.difference %} · 기타 잔액 차이 {{gain(data.difference)}}{% endif %}</p>
+  {% endif %}
+</div>
+{% endmacro %}
 {% macro side(value) -%}{{ "매수" if value == "buy" else "매도" }}{%- endmacro %}
 {% set rule = data.rules.get(market) %}
 {% set asset=market[4:] %}
@@ -30,15 +69,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/brand.svg"><title>{{ asset }}/KRW · 체결 실험실</title>
 <link rel="stylesheet" href="/static/studio.css">
-<script defer src="/static/desk.js"></script><script defer src="/static/market-basics.js"></script>
+<link rel="stylesheet" href="/static/account.css"><script defer src="/static/account.js"></script><script defer src="/static/desk.js"></script><script defer src="/static/market-basics.js"></script>
 <script defer src="/static/studio.js"></script><script defer src="/static/coach.js"></script><script defer src="/static/arena.js"></script></head>
 <body>
+<div hidden id="account-config" data-member="{{1 if username else 0}}" data-prefs='{{prefs|tojson}}' data-token="{{nonce}}"></div>
 <header><div class="shell bar">
 <a href="/" class="logo"><svg viewBox="0 0 36 36" width="32" height="32" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#3258fa"/><path d="M9 25V15M18 29V8M27 20V6" stroke="white" stroke-width="2"/><path d="M9 23V17M18 24V12M27 18V9" stroke="white" stroke-width="5"/></svg>체결 실험실</a>
 <nav><a href="#trade">거래소</a><a href="#portfolio">투자 현황</a><a href="#review">AI 복기</a><a href="#radar">시장 레이더</a><a href="#arena">타임머신</a><a href="/strategy">전략 실험</a></nav>
-<div class="tools"><span class="simulation">모의투자</span><a id="account" data-refresh href="#portfolio">{{ cash(valuation) if valuation is not none else '평가 대기' }}</a><button id="theme" aria-label="화면 테마 전환">☾</button></div>
+<div class="tools"><a class="signin" href="/desk/account">{{username or "로그인 · 가입"}}</a><a id="account" data-refresh href="#portfolio"><small>주문 가능 원화</small>{{ cash(data.cash_available) }}</a><button id="theme" aria-label="화면 테마 전환">☾</button></div>
 </div></header>
-<main class="shell desk" data-asset="{{ asset }}" data-mode="{{ {'auto':'auto','plan':'auto','guard':'guard','disarm':'guard','stop':'auto','auto_sell':'auto','open':'margin','close':'margin'}.get(op,'spot') }}" data-page-url="/desk?market={{ market }}">
+<main class="shell desk" data-view="{{view_id}}" data-asset="{{ asset }}" data-mode="{{ {'auto':'auto','plan':'auto','guard':'guard','disarm':'guard','stop':'auto','auto_sell':'auto','open':'margin','close':'margin'}.get(op,'spot') }}" data-page-url="/desk?market={{ market }}">
 {% if error %}<p class="message error" role="alert">{{ error }}</p>{% elif info %}<p class="message" role="status">{{ info }}</p>{% endif %}
 <div id="notice" hidden role="status" class="message"></div><div class="strip" id="strip" data-refresh>
 {% for m,name in markets.items() %}{% set t=m[4:] %}{% set q=quotes.get(m) %}
@@ -47,6 +87,7 @@
 <canvas data-spark="{{ data.radar.get(m,{}).get('line',[])|tojson }}" width="120" height="58"></canvas></a></div>
 {% endfor %}</div>
 <div data-screen="trade">
+<section class="account-band" id="cash-overview" aria-label="내 계좌 요약" data-refresh>{{ balances() }}</section>
 <section class="panel quote" id="quote" data-refresh>{{ coin(asset) }}<div><h1>{{ markets[market] }}</h1><small>{{ asset }}/KRW</small></div>
 {% set q=quotes.get(market) %}
 {% if q %}<div class="last {{ 'rise' if q.change>0 else 'fall' }}">{{ price(q.price) }} <small>KRW</small><div>전일 대비 {{ delta(q.change*100) }}</div></div>
@@ -109,28 +150,31 @@
           <dl>
 
 
+            {% if data.cash > data.cash_available %}<div><dt>미체결 예약금</dt><dd>{{ cash(data.cash - data.cash_available) }}</dd></div>{% endif %}
             <div><dt>주문 가능 원화</dt><dd>{{ cash(data.cash_available) }}</dd></div>
+            <div><dt>{{ asset }} 투자 원금</dt><dd>{{ cash(data.basis.get(market,0)) }}</dd></div>
+            <div><dt>보유 {{ asset }} 평가액</dt><dd>{{ worth(spot_values[market]) }}</dd></div>
             <div><dt>매도 가능 수량</dt><dd>{{ qty(data.size_available) }} {{ market.split('-')[1] }}</dd></div>
           </dl>
           <a href="#wallet-funding">가상 자금 설정</a>
         </div>
         <form class="desk-form" method="post" action="{{ url_for('desk.action') }}">
           {{ fields('spot') }}
-          <label class="terminal-native">방향<select name="side"><option value="buy">매수</option><option value="sell" {% if request.form.get('side') == 'sell' %}selected{% endif %}>매도</option></select></label>
+          <label class="terminal-native">방향<select name="side"><option value="buy">매수</option><option value="sell" {% if request.values.get('side') == 'sell' %}selected{% endif %}>매도</option></select></label>
           <div class="terminal-segment order-side" aria-label="방향">
             <button type="button" data-side="buy" aria-pressed="true">매수</button>
             <button type="button" data-side="sell" aria-pressed="false">매도</button>
           </div>
-          <label class="terminal-native">주문 방식<select name="kind" id="desk-kind"><option value="market">시장가</option><option value="limit" {% if request.form.get('kind') == 'limit' %}selected{% endif %}>지정가</option></select></label>
+          <label class="terminal-native">주문 방식<select name="kind" id="desk-kind"><option value="market">시장가</option><option value="limit" {% if request.values.get('kind') == 'limit' %}selected{% endif %}>지정가</option></select></label>
           <div class="terminal-segment order-kind" aria-label="주문 방식">
             <button type="button" data-kind="market" aria-pressed="true">시장가</button>
             <button type="button" data-kind="limit" aria-pressed="false">지정가</button>
           </div>
           <p id="desk-order-hint" class="muted small">현재 호가를 기준으로 체결해요.</p>
-          <label id="desk-limit-label">지정가 (원)<input name="limit" inputmode="decimal" placeholder="주문할 가격" value="{{ request.form.get('limit', '') }}"></label>
+          <label id="desk-limit-label"><span id="price-caption">지정가 (원)</span><input name="limit" inputmode="decimal" placeholder="예: 110,000,000" value="{{ request.form.get('limit', '') }}"></label>
           <div class="order-entry" data-spot-input="buy">
             <label for="desk-buy-krw">매수 금액 (원)</label>
-            <input id="desk-buy-krw" name="amount_krw" type="number" inputmode="numeric" min="1" max="9999999999" step="1" placeholder="예: 10000" value="{{ request.form.get('amount_krw', '') }}">
+            <input id="desk-buy-krw" name="amount_krw" type="text" inputmode="numeric" maxlength="13" placeholder="예: 10000" value="{{ request.form.get('amount_krw', '') }}">
             <div class="terminal-segment order-quick" aria-label="주문 가능 원화 비율">
               <button type="button" data-share="25">25%</button>
               <button type="button" data-share="50">50%</button>
@@ -144,7 +188,8 @@
             <input type="hidden" name="sell_all" value="0">
             <div class="terminal-segment order-quick"><button type="button" data-sell-all aria-pressed="false">전량 선택</button></div>
           </div>
-          <p id="desk-estimate" class="muted small">입력한 금액에 따른 예상 수량이 표시돼요.</p>
+          <p id="desk-estimate" role="status" class="muted small">입력한 금액에 따른 예상 수량이 표시돼요.</p>
+          {% if error and op=="spot" %}<p class="error">{{error}}</p>{% endif %}
           <button type="submit" id="desk-submit">가상 매수</button>
         </form>
       </div>
@@ -155,7 +200,7 @@
         <details open><summary>지표로 매매하기</summary>
         <div class="presets"><label>내 전략<select id="preset"><option value="">저장한 전략 선택</option></select></label>
 <div class="pair"><input id="planName" maxlength="24" placeholder="전략 이름" aria-label="전략 이름"><button type="button" id="keep">저장</button><button type="button" id="forget">삭제</button></div>
-<p id="saveNote">이 브라우저에 저장해요. 불러와도 주문이 실행되지 않아요.</p></div>
+<p id="saveNote">{{ '로그인 계정' if username else '이 브라우저' }}에 저장해요. 불러와도 주문이 실행되지 않아요.</p></div>
 <form id="algo" class="desk-form" method="post" action="/desk/action">
         {{ fields("plan") }}
         <div class="pair"><label>RSI 이하<input name="rsi" type="number" min="1" max="100" value="35" required></label>
@@ -192,14 +237,32 @@
       <form class="desk-form" action="/desk/action" method="post">{{ fields("guard") }}{{ protection() }}
       <button>매도 조건 예약</button></form></div>
       <div data-panel="margin">
-        <div class="ticket-funds" id="ticket-margin-cash" data-refresh><dl><div><dt>공용 주문 가능 원화</dt><dd>{{ cash(data.cash_available) }}</dd></div></dl>
+        <div id="active-margin" data-refresh>
+        {% for r in data.positions if r.status=="open" %}
+        {% set pnl=position_pnl.get(r.id) %}
+        <div class="open-trade">
+          <strong>{{r.market[4:]}} · {{'롱' if r.direction=='long' else '숏'}} {{r.leverage}}×</strong>
+          <p>진입가 {{price(r.entry)}}원 · 증거금 {{cash(r.margin)}}</p>
+          <p>예상 손익 {{gain(pnl)}} · 반환액 {{worth(r.margin+pnl if pnl is not none else none)}}</p>
+          {{close_button(r)}}
+        </div>
+        {% endfor %}
+        </div>
+        <div class="ticket-funds" id="ticket-margin-cash" data-refresh data-choices='{{ margin_choices|tojson }}'><dl><div><dt>공용 주문 가능 원화</dt><dd>{{ cash(data.cash_available) }}</dd></div></dl>
           <a href="#wallet-funding">가상 자금 설정</a></div>
         <p class="muted small">가상 증거금으로 가격 상승(롱)·하락(숏)을 연습해요. 비용을 반영한 증거금이 0원이 되면 모의 청산돼요.</p>
         <form class="desk-form" method="post" action="{{ url_for('desk.action') }}">
           {{ fields('open') }}
-          <label>방향<select name="direction"><option value="long">롱 · 상승</option><option value="short">숏 · 하락</option></select></label>
-          <label>배율<select name="multiplier"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
-          <label>가상 증거금 (원)<input name="margin" inputmode="numeric" placeholder="1,000원 이상" required></label>
+          {% set rejected = error and op == "open" %}
+          <label>방향<select name="direction"><option value="long">롱 · 상승</option><option value="short" {% if rejected and request.form.get("direction")=="short" %}selected{% endif %}>숏 · 하락</option></select></label>
+          <label>배율<select name="multiplier">{% for n in ["1","2","3"] %}<option value="{{n}}" {% if rejected and request.form.get("multiplier")==n %}selected{% endif %}>{{n}}×</option>{% endfor %}</select></label>
+          <label>가상 증거금 (원)<input name="margin" inputmode="numeric" placeholder="1,000원 이상" required
+            {% if rejected %}value="{{request.form.get('margin','')}}" aria-describedby="margin-error"{% endif %}></label>
+          {% if rejected %}<p id="margin-error" class="message error" role="alert" tabindex="-1">주문이 접수되지 않았어요. {{error}}</p>{% endif %}
+          <div class="terminal-segment order-quick" role="group" aria-label="수수료 포함 주문 가능 원화 비율">
+            {% for percent in [25,50,75,100] %}<button type="button" data-margin-share="{{percent}}" aria-pressed="false">{{percent}}%</button>{% endfor %}
+          </div>
+          <div class="muted small" id="margin-preview" aria-live="polite"></div>
           <button type="submit">가상 포지션 열기</button>
         </form>
       </div>
@@ -219,57 +282,57 @@
         <button type="button" data-history="all" aria-pressed="false">전체</button>
       </div></div>
     {% if data.orders %}
-    <div class="table-wrap"><table>
-      <thead><tr><th>시각 (KST)</th><th>종목</th><th>주문</th><th>수량</th><th>지정가</th><th>체결가</th><th>수수료</th><th>상태 · 이유</th><th><span class="sr-only">관리</span></th></tr></thead>
+    <div class="table-wrap"><table class="order-ledger">
+      <thead><tr><th>종목 · 시각 (KST)</th><th>주문</th><th>실제 결제·수령액</th><th>거래 당시 단가 (1개)</th><th>수량</th><th>체결 금액</th><th>수수료</th><th>상태 · 이유</th></tr></thead>
       <tbody>{% for order in data.orders %}
+      {% set filled = order.status == 'filled' %}
+      {% set buying = order.side == 'buy' %}
       <tr data-order-status="{{ order.status }}">
-        <td>{{ stamp(order.done or order.created) }}</td><td>{{ order.market.split('-')[1] }}</td>
-        <td>{{ {'limit':'지정가','market':'시장가','trigger':'자동'}[order.kind] }} {{ side(order.side) }}</td><td>{{ qty(order.size) }}</td>
-        <td>{{ price(order.limit_price) }}</td><td>{{ price(order.fill_price) }}</td><td>{{ cash(order.fee) if order.fee is not none else "—" }}</td>
-        <td>{{ status[order.status] }}{% if order.reason %} · {{ order.reason }}{% endif %}</td>
-        <td>{% if order.status == "pending" %}<form method="post" action="{{ url_for('desk.action') }}">
+        <td><b>{{ order.market[4:] }}</b><small>{{ stamp(order.done or order.created) }}</small></td>
+        <td class="{{ 'rise' if buying else 'fall' }}">{{ '자동' if order.mode=='auto' else '지정가' if order.kind=='limit' else '시장가' }} {{ side(order.side) }}</td>
+        <td data-label="실제 결제·수령액" class="paid">{% if filled %}<strong>{{ cash(order.settled) }}</strong> {{ '결제' if buying else '수령' }}{% elif order.status=='pending' and buying %}{{ cash(order.reserved) }} 예약{% else %}체결 없음{% endif %}</td>
+        <td data-label="거래 당시 단가 (1개)">{% if filled %}<b>{{ price(order.fill_price) }}원</b>{% endif %}{% if order.kind=='limit' %}<small>지정가 {{ price(order.limit_price) }}원</small>{% endif %}</td>
+        <td data-label="수량">{{ qty(order.size) }} {{order.market[4:]}}</td>
+        <td data-label="체결 금액">{{ cash(order.gross) if filled else "—" }}</td>
+        <td data-label="수수료">{{ cash(order.fee) if filled else "—" }}</td>
+        <td data-label="상태" class="order-state"><div>{{ status[order.status] }}
+        {% if order.reason %}<small>{{order.reason}}</small>{% endif %}
+        {% if order.status == "pending" %}<form method="post" action="{{ url_for('desk.action') }}">
           {{ fields('cancel', order.market) }}<input type="hidden" name="id" value="{{ order.id }}"><button type="submit" class="desk-small">취소</button>
-        </form>{% endif %}</td>
+        </form>{% endif %}</div></td>
       </tr>{% endfor %}</tbody>
     </table></div>
     {% endif %}
+    <p class="small">매수 결제액은 체결 금액에 수수료를 더한 값이고, 매도 수령액은 수수료를 뺀 값이에요. 거래 당시 단가는 주문이 실제로 체결된 1개당 평균 가격이에요.</p>
     <p class="terminal-empty muted small">미체결 주문이 없어요.</p>
   </section>
 
 </div>
 <div data-screen="portfolio" hidden><h1>투자 현황</h1>
+<section class="panel" id="desk-wallets" data-refresh>
+    {{ balances() }}
+    <p>보유 원화 {{ cash(data.cash) }}에는 매수 예약금이 포함돼요. 투자 원금은 지금 보유한 코인의 매수 비용(수수료 포함)과 열린 포지션의 증거금이에요. 일부 매도하면 평균 매수가에 따라 남은 수량의 원금만 표시해요.</p>
+    <div class="account-detail"><span>누적 투입금 <b>{{ cash(data.capital) }}</b></span>
+    <span>투입금 대비 손익 <b>{{ "{:+,}".format(valuation-data.capital) ~ '원' if valuation is not none else '시세 대기' }}</b></span>
+    <a href="#wallet-funding">가상 자금 설정</a></div>
+</section>
 <section class="panel" id="results" data-refresh>
 <div class="metrics"><div>누적 수익률<strong>{{ delta((valuation/data.capital-1)*100) if valuation is not none and data.capital else '—' }}</strong></div><div>현물 체결<strong>{{ data.fills }}건</strong></div><div>매도 승률<strong>{{ "%.1f%%"|format(data.wins/data.exits*100) if data.exits else '—' }}</strong></div><div>현물 실현 손익<strong>{{ cash(data.curve[-1]) }}</strong></div></div>
 <div class="assets-line"><h2>총자산 변화</h2><p>접속 중 5분마다 기록한 최근 288개 평가액이에요. 추가한 가상 자금도 포함돼요.</p>
 {% if data.samples|length>1 %}<canvas class="equity" width="1100" height="120" data-spark="{{data.samples|tojson}}"></canvas><p>최저 {{ cash(data.samples|min) }} · 최고 {{ cash(data.samples|max) }} · 최근 {{ cash(data.samples[-1]) }}</p>{% else %}<p>거래 또는 자금 설정 후부터 기록해요.</p>{% endif %}</div>
 {% if data.running %}<h2>실행 중인 예약과 자동매매</h2>
 {% for bot in data.running %}<a class="review bot" href="/desk?market={{bot.market}}&amp;tab={{'guard' if bot.kind=='guard' else 'auto'}}">{{bot.market[4:]}} · {{ {"guard":"매도 예약","plan":"지표 자동매매","price":"가격 자동매매"}[bot.kind] }} · {{bot.note}} → 관리</a>{% endfor %}{% endif %}
-<h2>보유 종목</h2><div class="table-wrap"><table><thead><tr><th>종목</th><th>수량</th><th>평균 매수가</th><th>평가 금액</th><th>평가 손익</th><th>총자산 비중</th></tr></thead><tbody>
-{% for m,n in data.holdings.items() if n %}{% set cost=data.lots.get(m,(0,0))[1] %}{% set v=quotes.get(m) %}
-<tr><td><a href="/desk?market={{m}}">{{ m[4:] }}</a></td><td>{{ qty(n) }}</td><td>{{ "{:,.2f}".format(cost*100000000/n) }}원</td>
-{% if v and v.current() %}{% set val=(n*v.price)//10000000000 %}<td>{{ cash(val) }}</td><td>{{ cash(val-cost) }}</td><td>{{ "%.1f%%"|format(100*val/valuation) if valuation else '—' }}</td>{% else %}<td colspan="3">시세 대기</td>{% endif %}</tr>
-{% else %}<tr><td colspan="6">보유한 현물이 없어요.</td></tr>{% endfor %}</tbody></table></div>
+<h2>보유 종목</h2><div class="table-wrap"><table><thead><tr><th>종목</th><th>수량</th><th>평균 매수가</th><th>투자 원금</th><th>평가 금액</th><th>평가 손익</th><th>총자산 비중</th></tr></thead><tbody>
+{% for m,n in data.holdings.items() if n %}{% set cost=data.lots.get(m,(0,0))[1] %}{% set val=spot_values[m] %}
+<tr><td><a href="/desk?market={{m}}">{{ m[4:] }}</a></td><td>{{ qty(n) }}</td><td>{{ "{:,.2f}".format(cost*100000000/n) }}원</td><td>{{cash(cost)}}</td>
+{% if val is not none %}<td>{{ cash(val) }}</td><td>{{ cash(val-cost) }}</td><td>{{ "%.1f%%"|format(100*val/valuation) if valuation else '—' }}</td>{% else %}<td colspan="3">시세 대기</td>{% endif %}</tr>
+{% else %}<tr><td colspan="7">보유한 현물이 없어요.</td></tr>{% endfor %}</tbody></table></div>
 <div class="graph-heading"><h2>매매 복기</h2><a class="coachLink" href="#review">AI 분석 보기 →</a></div><p>매수 수수료를 포함한 이동평균 원가로 계산해요. 매도 한 건을 한 번으로 집계해요. 누적 수익률에는 레버리지 평가액도 포함돼요.</p>
 {% if data.losses %}<div class="insight">매수 시점의 거래량을 확인할 수 있는 최근 손실 {{data.losses}}건 중 {{data.spikes}}건은 마지막 매수 때 거래량이 직전 20분 평균의 3배 이상이었어요.</div>{% endif %}
 {% if data.exits %}<h3>누적 실현 손익 · 최근 200개 지점</h3><canvas id="curve" data-spark="{{ data.curve|tojson }}" width="1100" height="115"></canvas>
 {% for a in data.sales %}<div class="review"><b>{{ a.symbol }} · {{ "자동" if a.auto else "직접" }} {{ stamp(a.stamp) }}</b> {{ cash(a.profit) }} {{ delta(a.rate) }}{% if a.entry %}<p>직전 매수가 {{price(a.entry.price)}}원{% if a.entry.stamp %} · {{stamp(a.entry.stamp)}} 마감 · RSI {{ "%.1f"|format(a.entry.rsi) if a.entry.rsi!=none else "—" }} · 거래량 {{ "%.2f배"|format(a.entry.ratio) if a.entry.ratio!=none else "—" }}{% endif %}</p>{% endif %}<p>{{ a.reason }} · {{ "수수료 반영 후 이익으로 마감했어요." if a.profit>0 else "원가 대비 손실이에요. 진입 시점과 매도 기준을 차트에서 확인해 보세요." if a.profit<0 else "원금을 회수했어요." }}</p></div>{% endfor %}
 {% else %}<p>첫 매도 후 거래별 손익과 체결 이유가 표시돼요.</p>{% endif %}</section>
 <div class="terminal-accounts wallet-workspace">
-  <section class="panel graph" id="desk-wallets" data-refresh>
-    <h2>내 자산</h2>
-    <p class="muted small">직접 매매·자동매매·레버리지가 같은 가상 계좌를 사용해요.</p>
-    <div class="desk-wallets unified-wallets">
-      <div><span>총 평가액</span><strong>{{ cash(valuation) if valuation is not none else "시세 대기" }}</strong></div>
-      <div><span>보유 원화</span><strong>{{ cash(data.cash) }}</strong></div>
-      <div><span>주문 가능 원화</span><strong>{{ cash(data.cash_available) }}</strong></div>
-      <div><span>미체결에 묶인 원화</span><strong>{{ cash(data.cash - data.cash_available) }}</strong></div>
-      <div><span>누적 투입금</span><strong>{{ cash(data.capital) }}</strong></div>
-      <div><span>투입금 대비 손익</span><strong>
-        {% if valuation is not none %}{{ "{:+,}".format(valuation - data.capital) }}원{% else %}—{% endif %}
-      </strong></div>
-    </div>
-    <p class="muted small">보유 코인 {% for symbol, amount in data.holdings.items() if amount %}{{ qty(amount) }} {{ symbol.split('-')[1] }}{% if not loop.last %} · {% endif %}{% else %}없음{% endfor %}</p>
-  </section>
   <section class="panel graph" id="wallet-funding">
     <h2>가상 자금 설정</h2>
     <form method="post" class="desk-form funding-form" action="{{ url_for('desk.action') }}">
@@ -287,6 +350,8 @@
       <button type="submit">가상 금액 반영</button>
     </form>
     <p class="muted small">시작 잔고는 첫 주문·자동매매 설정·자금 추가 전에 바꿀 수 있어요. 거래 중에는 가상 자금을 추가할 수 있어요.</p>
+    <button class="newround" type="button" data-restart>처음부터 다시 시작</button>
+    {% if rounds %}<details><summary>지난 회차 기록 · 최근 10회</summary>{% for ended,capital,trades in rounds %}<p>{{stamp(ended)}} 종료 · 투입금 {{cash(capital)}} · 체결 {{trades}}건</p>{% endfor %}</details>{% endif %}
     <div id="wallet-funding-log" data-refresh>
       {% if data.funding %}
       <h3>최근 자금 기록</h3>
@@ -304,12 +369,12 @@
         <h2>레버리지 포지션</h2>
         {% if data.positions %}
         <div class="table-wrap"><table>
-          <thead><tr><th>종목</th><th>방향</th><th>진입가</th><th>증거금</th><th>손익</th><th>상태</th><th><span class="sr-only">관리</span></th></tr></thead>
+          <thead><tr><th>종목</th><th>방향</th><th>진입가</th><th>종료가</th><th>증거금</th><th>손익</th><th>상태</th><th><span class="sr-only">관리</span></th></tr></thead>
           <tbody>{% for row in data.positions %}
-          <tr><td>{{ row.market.split('-')[1] }}</td><td>{{ "롱" if row.direction == 'long' else "숏" }} {{ row.leverage }}×</td><td>{{ price(row.entry) }}원</td><td>{{ cash(row.margin) }}</td>
+          <tr><td>{{ row.market.split('-')[1] }}</td><td>{{ "롱" if row.direction == 'long' else "숏" }} {{ row.leverage }}×</td><td>{{ price(row.entry) }}원</td><td>{{price(row.exit) ~ "원" if row.exit else "—"}}</td><td>{{ cash(row.margin) }}</td>
           <td>{% set pnl = position_pnl.get(row.id) if row.status == 'open' else row.pnl %}{% if pnl is not none %}{{ "%+d"|format(pnl) }}원{% else %}—{% endif %}</td>
           <td>{{ status[row.status] }}</td><td>{% if row.status == "open" %}
-            <form method="post" action="{{ url_for('desk.action') }}">{{ fields('close', row.market) }}<input type="hidden" name="id" value="{{ row.id }}"><button type="submit" class="desk-small">닫기</button></form>
+            {{close_button(row)}}
           {% endif %}</td></tr>{% endfor %}</tbody>
         </table></div>
         {% else %}<p class="muted small">아직 열린 포지션이 없어요.</p>{% endif %}
@@ -334,11 +399,46 @@
 </tbody></table></div><p id="no-fav" hidden>상단 종목 옆 별표로 관심 종목을 추가하세요.</p>
 <h2>최근 알림</h2>
 {% for r in data.pulses %}{% set v=quotes.get(r.market) %}<div class="review" data-symbol="{{r.market[4:]}}"><b>{{ stamp(r.stamp) }} · {{ r.market[4:] }}</b> {{ r.signal }}<p>감지 가격 {{ "{:,}".format(r.price) }}원 · 이후 변화 {{ delta((v.price/100/r.price-1)*100) if v and v.current() else "—" }}</p></div>{% else %}<p>다음 시장 신호를 기다리고 있어요.</p>{% endfor %}</section></div>
-<div data-screen="arena" hidden><h1>과거 시장 타임머신 · {{ asset }}</h1><section class="panel">
-<div class="graph-heading"><h2>인간 vs 자동매매</h2><select id="opponent" aria-label="대결 상대"><option value="ma">5일·20일 이동평균</option><option value="custom">내 지표 전략</option><option value="solo">혼자 연습</option></select></div>
-<p id="arenaRules">최근 180개 일봉에서 시작일을 골라 보세요. 나와 자동매매는 각각 100만 원으로 시작해요. 자동매매는 전날 5일선이 20일선 위면 매수하고 아래면 매도해요. 양쪽 모두 다음 시가에 전액 거래하고 수수료 0.05%를 내요. 실제 모의 계좌에는 반영되지 않아요.</p>
-<div class="controls"><select id="start" aria-label="첫 거래일"></select><select id="speed" aria-label="재생 속도"><option value="6000">1배속</option><option value="600">10배속</option><option value="100">60배속</option></select><button id="reset">새 대결</button><button id="play">재생</button><button id="step">하루 진행</button></div>
-<div id="stats" class="metrics"></div><h2 id="score">일봉 조회 중</h2><canvas id="race"></canvas>
-<div class="controls"><button id="buy">전액 매수 예약</button><button id="sell">전량 매도 예약</button><button id="skip">예약 취소</button></div><p id="balance"></p><div id="log"></div><h3>이 브라우저에서 완주한 대결</h3><div id="past"></div></section></div>
+<div data-screen="arena" hidden>
+<h1>타임머신 · {{asset}} <small>모의계좌와 별도로 연습해요</small></h1>
+<section class="panel replay">
+<div class="controls replay-settings">
+<label>연습 방식 <select id="opponent"><option value="solo">혼자 연습</option><option value="ma">이동평균과 대결</option><option value="custom">내 지표 전략과 대결</option></select></label>
+<label>첫 거래일 <select id="start"></select></label>
+<label>시작 자금 <select id="seed"><option value="1000000">100만 원</option><option value="10000000">1,000만 원</option><option value="100000000">1억 원</option></select></label>
+<button id="reset">처음부터</button>
+</div>
+<p id="arenaRules">전략 설정 없이 바로 매매할 수 있어요.</p>
+<div class="replay-grid">
+<div class="replay-chart">
+<h2 id="score">일봉 조회 중</h2>
+<canvas id="race" aria-label="지금까지 공개된 일봉과 내 매매 위치"></canvas>
+<div class="controls">
+<button id="step">하루 진행</button><button id="play">재생</button>
+<select id="speed" aria-label="재생 속도"><option value="6000">1배속</option><option value="600">10배속</option><option value="100">60배속</option></select>
+</div>
+</div>
+<div class="replay-order">
+<h2>직접 매매</h2>
+<div id="balance"></div>
+<div class="terminal-segment order-quick" role="group" aria-label="매매 비율">
+{% for n in [25,50,75,100] %}<button data-replay-share="{{n}}" aria-pressed="{{'true' if n==100 else 'false'}}">{{n}}%</button>{% endfor %}
+</div>
+<p id="replay-amount"></p>
+<div class="replay-actions"><button id="buy">매수</button><button id="sell">매도</button></div>
+<p id="replay-hint" role="status"></p>
+<label><input type="checkbox" id="reserve"> 예약만 하기</label> <button id="skip" hidden>예약 취소</button>
+</div></div>
+<div id="stats" class="metrics"></div>
+<h3>최근 체결</h3><div id="log"></div>
+<details><summary>완주한 대결</summary><div id="past"></div></details>
+</section></div>
+<dialog id="restart-dialog" class="identity">
+<form method="post" action="/desk/action">{{ fields('restart') }}
+<h2>새 회차 시작</h2><p>현재 보유분과 포지션은 이전 회차에 남고, 미체결 주문은 취소돼요. 자동매매도 중지돼요.</p>
+<label>새 시작 금액 (원)<input name="amount" type="number" required min="1000" max="1000000000" value="1000000"></label>
+<p>1,000원부터 10억 원까지 · 저장한 전략은 유지돼요.</p>
+<label><input type="checkbox" required name="confirm" value="yes"> 이전 회차로 돌아갈 수 없음을 확인했어요.</label>
+<button type="submit">새 금액으로 시작</button><button type="button" id="dismiss">취소</button></form></dialog>
 <footer>업비트 원화 시세 · 가상 자금 전용 · <span id="desk-refresh">연결 중</span> · <a href="/btc-legacy">이전 BTC 계좌</a></footer>
 </main></body></html>

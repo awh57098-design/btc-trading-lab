@@ -26,6 +26,8 @@ app.config["MAX_CONTENT_LENGTH"] = 4096
 
 @app.before_request
 def prepare_candles():
+    if request.path == "/desk/preferences":
+        request.max_content_length = 65536
     if request.endpoint not in {"home", "create_run", "get_run"}:
         return
 

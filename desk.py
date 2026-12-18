@@ -8,14 +8,18 @@ from flask import Blueprint, abort, make_response, redirect, render_template, re
 import desk_engine as engine
 import desk_market
 import studio
-from paper_trade import COOKIE, KST, btc_display, make_order_token, read_order_token, valid_account
+from paper_trade import KST, btc_display, valid_account
 
+import accounts
 bp = Blueprint("desk", __name__, url_prefix="/desk")
 statuses = {
     "pending": "대기", "filled": "체결", "cancelled": "취소", "rejected": "미체결 종료",
     "open": "보유 중", "closed": "종료", "liquidated": "모의 청산",
 }
+bp.add_url_rule("/account","account",accounts.authentication,methods=["GET","POST"])
+bp.add_url_rule("/preferences","preferences",accounts.preference,methods=["POST"])
 messages = {
+    "restart":"새 시작 자금으로 모의투자를 시작했어요.",
     "plan": "자동매매를 시작했어요. 계좌의 매도 가능 수량 전체에 매도 조건이 적용돼요.",
     "guard": "보유 수량의 매도 조건을 저장했어요.",
     "disarm": "예약 매도를 해제했어요.",
@@ -56,23 +60,45 @@ def format_time(value):
 def render(owner, market, new=False, error=None):
     live = get_quotes()
     data = engine.snapshot(engine.DB, owner, market)
-    equity = data["cash"]
-    complete = True
+    for order in data["orders"]:
+        if order["status"] == "filled":
+            buying = order["side"] == "buy"
+            gross = engine.money(order["size"], order["fill_price"], buying)
+            order["gross"] = gross
+            order["settled"] = gross + order["fee"] if buying else gross - order["fee"]
+    spot_values = {}
     for symbol, amount in data["holdings"].items():
         quote = live.get(symbol)
-        if amount and quote and quote.current():
-            equity += engine.money(amount, quote.price)
-        elif amount:
-            complete = False
+        if not amount:
+            spot_values[symbol] = 0
+        elif quote and quote.current():
+            spot_values[symbol] = engine.money(amount, quote.price)
+        else:
+            spot_values[symbol] = None
+    spot_total = None if None in spot_values.values() else sum(spot_values.values())
     positions = {}
+    margin_total = 0
     for row in data["positions"]:
+        if row["status"] != "open":
+            continue
         quote = live.get(row["market"])
-        if row["status"] == "open" and quote and quote.current():
-            _, _, position_equity = engine.position_value(row, quote.price)
-            positions[row["id"]] = position_equity - row["margin"]
-            equity += position_equity
-        elif row["status"] == "open":
-            complete = False
+        if not quote or not quote.current():
+            margin_total = None
+            continue
+        _, _, position_equity = engine.position_value(row, quote.price)
+        positions[row["id"]] = position_equity - row["margin"]
+        if margin_total is not None:
+            margin_total += position_equity
+    complete = spot_total is not None and margin_total is not None
+    equity = data["cash"] + spot_total + margin_total if complete else None
+    # Reconcile original capital with the basis of remaining inventory.
+    open_positions = [r for r in data["positions"] if r["status"] == "open"]
+    data["basis"] = {m:data["lots"].get(m,(0,0))[1] for m,n in data["holdings"].items() if n}
+    data["invested"] = sum(data["basis"].values()) + sum(r["margin"] for r in open_positions)
+    data["entry_fees"] = sum(r["open_fee"] for r in open_positions)
+    data["realized"] = data["curve"][-1] + data["margin_pnl"]
+    data["difference"] = (data["cash"] + data["invested"] - data["capital"]
+                          - data["realized"] + data["entry_fees"])
     # Keep one observation per five minutes for active portfolios only.
     bucket=engine.now_ms()//300000
     with closing(sqlite3.connect(engine.DB)) as db, db:
@@ -86,12 +112,14 @@ def render(owner, market, new=False, error=None):
             data["samples"].append(equity)
     response = make_response(render_template(
         "desk.html", data=data, markets=engine.MARKETS, market=market, quotes=live,
+        margin_choices=engine.margin_choices(data["cash_available"], live.get(market)),
         price=format_price, qty=btc_display, stamp=format_time, status=statuses,
-        nonce=make_order_token(owner), error=error, info=messages.get(request.args.get("ok")),
-        valuation=equity if complete else None, position_pnl=positions,
+        **accounts.context(owner), error=error, info=messages.get(request.args.get("ok")),
+        valuation=equity, position_pnl=positions, spot_values=spot_values,
+        spot_total=spot_total, margin_total=margin_total,
     ))
     if new:
-        response.set_cookie(COOKIE, owner, max_age=30 * 24 * 60 * 60,
+        response.set_cookie(accounts.COOKIE, owner, max_age=30 * 24 * 60 * 60,
                             httponly=True, samesite="Lax", secure=request.is_secure)
     return response
 
@@ -101,7 +129,7 @@ def board():
     market = request.args.get("market", "KRW-BTC")
     if market not in engine.MARKETS:
         abort(404)
-    owner = request.cookies.get(COOKIE, "")
+    owner = accounts.current()[2]
     new = not valid_account(owner)
     return render(token_hex(32) if new else owner, market, new)
 
@@ -120,11 +148,8 @@ def chart():
 
 @bp.post("/action")
 def action():
-    owner = request.cookies.get(COOKIE, "")
+    owner = accounts.current()[2]
     if request.headers.get("Sec-Fetch-Site") == "cross-site" or not valid_account(owner):
-        abort(403)
-    nonce = read_order_token(owner, request.form.get("token", ""))
-    if nonce is None:
         abort(403)
     action_name = request.form.get("action", "")
     market = request.form.get("market", "")
@@ -138,8 +163,11 @@ def action():
             action_name == "spot" and order_type == "market"
         ) else None
         with engine.transaction(engine.DB) as db:
+            root, _, owner, nonce = accounts.verify(db)
             engine.request_once(db, owner, nonce)
-            if action_name in ("plan","guard","disarm"):
+            if action_name == "restart":
+                accounts.restart(db,root,owner)
+            elif action_name in ("plan","guard","disarm"):
                 studio.configure(db,owner,market,action_name,request.form)
             elif action_name == "fund":
                 amount = engine.parse_decimal(request.form.get("amount", ""), 0, 1_000_000_000)
@@ -196,7 +224,8 @@ def action():
     except engine.DeskError as error:
         return render(owner, market, error=str(error)), 400
     anchor = "wallet-funding" if action_name == "fund" else None
-    return redirect(url_for("desk.board", market=market, ok=action_name, _anchor=anchor), code=303)
+    extra = {"kind":order_type, "side":side} if action_name == "spot" else {}
+    return redirect(url_for("desk.board", market=market, ok=action_name, _anchor=anchor, **extra), code=303)
 
 
 def register(app):
@@ -220,7 +249,8 @@ def market_book():
     depth = get_book(market)
     if depth is None:
         return {"error": "호가 조회 지연"}, 503
-    return {"time": depth.stamp, "levels": [
+    buy_cap, sell_cap = engine.book_capacity(depth)
+    return {"time": depth.stamp, "buy_cap": buy_cap, "sell_cap": sell_cap / engine.COIN, "levels": [
         {
             "ask_price": ask[0] / engine.PRICE, "ask_size": ask[1] / engine.COIN,
             "bid_price": bid[0] / engine.PRICE, "bid_size": bid[1] / engine.COIN,
@@ -234,7 +264,7 @@ def markers():
     market = request.args.get("market", "")
     if market not in engine.MARKETS:
         abort(404)
-    owner = request.cookies.get(COOKIE, "")
+    owner = accounts.current()[2]
     if not valid_account(owner):
         return {"markers": []}
     since = engine.now_ms() - 181 * 86400000
@@ -276,7 +306,7 @@ def review(sale):
     if sale>9223372036854775807:
         abort(404)
     if sale:
-        owner=request.cookies.get(COOKIE,"")
+        owner=accounts.current()[2]
         if not valid_account(owner):
             abort(404)
         with closing(sqlite3.connect(engine.DB)) as db:

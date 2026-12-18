@@ -1,7 +1,7 @@
 (()=>{
 const $=id=>document.getElementById(id), form=$("algo"), keys=["rsi","volume","join","share","take","loss","trail"];
 const fields=()=>Object.fromEntries(keys.map(k=>[k,form.elements[k].value]));
-let presets=JSON.parse(localStorage.getItem("plans-v1")||"[]");
+let presets=JSON.parse(deskStore.getItem("plans-v1")||"[]");
 function list(name=""){
  $("preset").replaceChildren(new Option("저장한 전략 선택",""));
  for(const p of presets)$("preset").add(new Option(p.name,p.name));
@@ -25,11 +25,11 @@ $("keep").onclick=()=>{
  if(!check())return;
  if(presets.some(p=>p.name===name)&&!confirm("같은 이름의 전략을 덮어쓸까요?"))return;
  presets=[{name,config:fields()},...presets.filter(p=>p.name!==name)];
- localStorage.setItem("plans-v1",JSON.stringify(presets));list(name);$("saveNote").textContent="전략 저장 완료 · 실시간 주문은 시작하지 않았어요."
+ deskStore.setItem("plans-v1",JSON.stringify(presets));list(name);$("saveNote").textContent="전략 저장 완료 · 실시간 주문은 시작하지 않았어요."
 };
 $("forget").onclick=()=>{
- if(!confirm("이 브라우저에서 저장한 전략을 삭제할까요? 실행 중인 주문은 유지돼요."))return;
- presets=presets.filter(p=>p.name!==$("preset").value);localStorage.setItem("plans-v1",JSON.stringify(presets));list();$("planName").value="";$("saveNote").textContent="저장 목록에서 삭제했어요."
+ if(!confirm("저장한 전략을 삭제할까요? 실행 중인 주문은 유지돼요."))return;
+ presets=presets.filter(p=>p.name!==$("preset").value);deskStore.setItem("plans-v1",JSON.stringify(presets));list();$("planName").value="";$("saveNote").textContent="저장 목록에서 삭제했어요."
 };
 $("challenge").onclick=()=>{
  if(!check())return;

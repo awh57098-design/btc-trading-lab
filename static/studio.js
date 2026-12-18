@@ -5,7 +5,7 @@ const fmt=n=>n.toLocaleString("ko-KR",{maximumFractionDigits:2}), clock=(ms,date
 const css=k=>getComputedStyle(document.documentElement).getPropertyValue("--"+k);
 const graph=$("#graph"), read=$("#readout"), markers=$("#markers");
 let unit=1,bars=innerWidth<690?42:82,offset=0,data,orders=[],pointer,focus,seq=0,filter=false;
-const fav=new Set((localStorage.stars||"").split(",").filter(Boolean));
+const fav=new Set((deskStore.getItem("stars")||"").split(",").filter(Boolean));
 function theme(dark){
  document.documentElement.classList.toggle("dark",dark);
  $("#theme").textContent=dark?"☀":"☾"; localStorage.skin=dark?"dark":"light"; refreshUI(); draw();profile();
@@ -36,7 +36,7 @@ function refreshUI(){
 document.addEventListener("studio-refresh",refreshUI);
 document.addEventListener("click",e=>{
  const b=e.target.closest("[data-fav]");if(!b)return;
- const m=b.dataset.fav;fav.has(m)?fav.delete(m):fav.add(m);localStorage.stars=[...fav].join(",");refreshUI()
+ const m=b.dataset.fav;fav.has(m)?fav.delete(m):fav.add(m);deskStore.setItem("stars",[...fav].join(","));refreshUI()
 });
 $("#only").onclick=e=>{filter=!filter;e.target.setAttribute("aria-pressed",filter);refreshUI()};
 function route(){

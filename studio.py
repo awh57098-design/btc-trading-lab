@@ -38,7 +38,14 @@ def report(db,owner,market):
     spikes=sum(a["entry"]["ratio"]>=3 for a in losses)
     running=[dict(r) for r in db.execute("""SELECT market,kind,note FROM plans WHERE owner=?
         UNION ALL SELECT market,'price',status FROM desk_rules WHERE owner=? AND enabled=1""",(owner,owner))]
-    return dict(running=running,losses=len(losses),spikes=spikes,lots=lots, sales=sales[::-1][:20], curve=curve[-200:], fills=fills,
+    pending = [dict(row) for row in db.execute("""
+        SELECT market, SUM(reserved) AS cash,
+               SUM(CASE WHEN side='sell' THEN size ELSE 0 END) AS selling
+        FROM desk_orders WHERE owner=? AND status='pending' GROUP BY market
+    """,(owner,))]
+    margin_pnl = db.execute("""SELECT COALESCE(SUM(pnl-open_fee),0)
+        FROM desk_positions WHERE owner=? AND status!='open'""",(owner,)).fetchone()[0]
+    return dict(pending={r["market"]:r for r in pending},margin_pnl=margin_pnl,running=running,losses=len(losses),spikes=spikes,lots=lots, sales=sales[::-1][:20], curve=curve[-200:], fills=fills,
                 exits=len(sales), wins=sum(s["profit"]>0 for s in sales), radar=radar,
                 pulses=events, plans=plans, now=e.now_ms())
 

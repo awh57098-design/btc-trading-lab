@@ -59,6 +59,9 @@ def now_ms():
 
 
 def parse_decimal(value, places, maximum):
+    value = value.strip()
+    if re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+(?:[.][0-9]+)?", value):
+        value = value.replace(",", "")
     pattern = rf"[0-9]{{1,10}}(?:\.[0-9]{{1,{places}}})?" if places else r"[0-9]{1,10}"
     if not re.fullmatch(pattern, value):
         raise DeskError(f"소수점 {places}자리 이내의 양수를 입력해 주세요." if places else "원 단위의 양수를 입력해 주세요.")
@@ -72,6 +75,12 @@ def initialize(path=DB):
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS traders(root TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,secret TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS login_sessions(hash TEXT PRIMARY KEY,root TEXT NOT NULL,expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS login_limits(ip TEXT,stamp INTEGER);
+        CREATE TABLE IF NOT EXISTS trading_rounds(root TEXT PRIMARY KEY,current_id TEXT UNIQUE NOT NULL);
+        CREATE TABLE IF NOT EXISTS round_history(root TEXT,owner TEXT UNIQUE,ended INTEGER,capital INTEGER,trades INTEGER);
+        CREATE TABLE IF NOT EXISTS preferences(root TEXT,name TEXT,value TEXT, PRIMARY KEY(root,name));
         CREATE TABLE IF NOT EXISTS plans(
           owner TEXT, market TEXT, kind TEXT, config TEXT, peak INTEGER, started INTEGER,
           checked INTEGER, note TEXT, PRIMARY KEY(owner, market, kind));
@@ -184,7 +193,7 @@ def can_set_start(db, owner):
     for table, condition in (
         ("desk_funding", " AND action='add'"),
         ("desk_positions", ""),
-        ("desk_rules", ""),
+        ("desk_rules", ""), ("plans", ""),
         ("desk_orders", ""),
     ):
         if db.execute(f"SELECT 1 FROM {table} WHERE owner=?{condition} LIMIT 1", (owner,)).fetchone():
@@ -290,6 +299,13 @@ def fill(db, owner, mode, market, side, size, price):
     return charge
 
 
+def book_capacity(book):
+    size = sum(n for _, n in book.asks)
+    price = book.execution("buy", size)
+    gross = money(size, price, True) if price else 0
+    return gross + fee(gross), sum(n for _, n in book.bids)
+
+
 def buy_size_for_budget(budget, limit, book):
     spend = budget * 2000 // 2001
     if limit is not None:
@@ -311,9 +327,15 @@ def place_buy_budget(db, owner, market, budget, kind, limit, book):
     available, _ = remaining(db, owner, market)
     if budget > available:
         raise DeskError("입력한 금액이 주문 가능 원화보다 많아요.")
+    if kind == "market" and book:
+        capacity, _ = book_capacity(book)
+        if capacity and budget > capacity:
+            raise DeskError(f"현재 호가에서 매수 가능한 금액은 수수료 포함 약 {capacity:,}원이에요. 금액을 줄이거나 지정가를 선택하세요.")
     size = buy_size_for_budget(budget, limit, book)
     if not size:
         raise DeskError("현재 호가 또는 지정가에서 이 금액으로 살 수 있는 수량이 없어요.")
+    if size > 9_000_000_000_000_000_000:
+        raise DeskError("지정가가 너무 낮아 수량을 계산할 수 없어요. 가격을 확인해 주세요.")
     place(db, owner, market, "buy", size, kind, limit, book)
 
 
@@ -370,17 +392,49 @@ def stop_rule(db, owner, market):
     db.execute("UPDATE desk_rules SET enabled=0,status='중지됨' WHERE owner=? AND market=?", (owner, market))
 
 
+def position_entry(margin, leverage, price):
+    size = margin * leverage * UNIT // price
+    return size, fee(money(size, price))
+
+
+def margin_choices(available, quote):
+    if not quote or not quote.current() or quote.price <= 0:
+        return {}
+    choices = {}
+    for leverage in (1, 2, 3):
+        choices[leverage] = {}
+        for percent in (25, 50, 75, 100):
+            budget = available * percent // 100
+            low, high = 0, min(budget, 1_000_000_000)
+            while low < high:
+                mid = (low + high + 1) // 2
+                _, charge = position_entry(mid, leverage, quote.price)
+                if mid + charge <= budget:
+                    low = mid
+                else:
+                    high = mid - 1
+            size, charge = position_entry(low, leverage, quote.price)
+            if low >= 1000 and size:
+                choices[leverage][percent] = (low, charge)
+    return choices
+
+
 def start_position(db, owner, market, direction, leverage, margin, quote):
     if not quote or not quote.current():
         raise DeskError("최신 시세를 확인한 뒤 다시 주문해 주세요.")
     if db.execute("SELECT 1 FROM desk_positions WHERE owner=? AND market=? AND status='open'", (owner, market)).fetchone():
         raise DeskError("이 종목의 열린 포지션을 먼저 닫아 주세요.")
-    size = margin * leverage * UNIT // quote.price
-    gross = money(size, quote.price)
-    charge = fee(gross)
+    size, charge = position_entry(margin, leverage, quote.price)
     cash = wallet(db, owner)
-    if size <= 0 or margin + charge > remaining(db, owner, market)[0]:
-        raise DeskError("증거금과 수수료를 포함한 가상 잔고가 부족해요.")
+    available = remaining(db, owner, market)[0]
+    if size <= 0:
+        raise DeskError("증거금으로 주문 가능한 수량이 없어요.")
+    required = margin + charge
+    if required > available:
+        raise DeskError(
+            f"잔고가 {required - available:,}원 부족해요. 주문 가능 금액은 {available:,}원이고, "
+            f"증거금 {margin:,}원과 진입 수수료 {charge:,}원을 합쳐 {required:,}원이 필요해요."
+        )
     update_wallet(db, owner, cash - margin - charge)
     db.execute("""INSERT INTO desk_positions
         (owner,market,direction,leverage,margin,size,entry,open_fee,opened,status)

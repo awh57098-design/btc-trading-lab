@@ -1,0 +1,44 @@
+.signin,.newround{display:inline-block;background:var(--tint);color:var(--accent);font-weight:700;border:0;border-radius:8px;padding:8px 11px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:14em}
+.identity{color:var(--text);background:var(--card);border:1px solid var(--line);padding:clamp(18px,4vw,34px);border-radius:20px;width:min(440px,94vw);box-shadow:0 14px 54px #10214318;overflow-wrap:anywhere}
+.accountpage{margin:6vh auto}.identity::backdrop{background:#09172e88}
+.identity h1,.identity h2{font-size:23px;letter-spacing:-.04em;margin:22px 0 10px}
+.identity p{font-size:14px;line-height:1.65;color:var(--muted)}
+.identity [role=alert]{color:var(--red)}.identity form{display:grid;gap:14px}
+.identity label{display:block;font-size:14px;font-weight:600}
+.identity input:not([type=checkbox]){width:100%;padding:13px;margin-top:7px;border:1px solid var(--line);border-radius:9px;background:var(--soft);color:var(--text);text-align:left}
+.identity input[type=checkbox]{width:auto;height:auto}
+.identity button{background:#3157ef;color:white;border:0;border-radius:10px;padding:14px;font-weight:bold}
+.identity #dismiss{background:var(--soft);color:var(--text)}
+.identity summary{cursor:pointer;color:var(--accent);font-weight:700;padding-top:18px}
+.allocation-head,.order-ledger td[data-label]{flex-wrap:wrap}
+@media(max-width:720px){.tools .signin{max-width:90px;font-size:12px;padding:6px}.tools{gap:5px}}
+
+.open-trade{margin:0 0 12px;background:var(--soft);border-radius:12px;padding:12px}
+[data-margin-share][aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent);font-weight:700}
+#margin-preview{line-height:1.6;word-break:keep-all}
+.open-trade p{font-size:13px;margin:8px 0}
+.exit-position button{background:var(--card);color:var(--red);border:1px solid var(--red);padding:7px 10px;border-radius:8px;font-size:13px;font-weight:bold;white-space:nowrap}
+.open-trade .exit-position button{width:100%;padding:12px;color:white;background:#c62e44}
+.where .exit-position{margin-top:5px}
+@media(max-width:720px){.where .exit-position button{font-size:11px;padding:5px}}
+
+[data-screen=arena] h1 small{font-size:13px;font-weight:500;color:var(--muted)}
+.replay-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,30%);gap:20px}
+.replay-settings label{font-weight:600}.replay-settings select{margin-left:5px}
+.replay #race{height:300px;margin-bottom:10px}
+.replay #score{font-size:16px;margin:6px 0}
+.replay-order{background:var(--soft);padding:17px;border-radius:12px}
+.replay-order h2{margin:0 0 10px}.replay-order #balance>div{display:flex;justify-content:space-between;margin:8px 0}
+.replay-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.replay #buy,.replay #sell,.replay #play{color:white}
+#replay-amount,#replay-hint,#arenaRules{font-size:13px;color:var(--muted)}
+#replay-amount{color:var(--accent);font-weight:bold}
+.replay #log>div{padding:7px 0;border-bottom:1px solid var(--line)}
+@media(max-width:850px){
+.replay-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+.replay #race{height:190px}
+.replay-settings,.replay .controls{gap:6px}
+.replay .controls select,.replay .controls button{padding:6px;font-size:13px}
+.replay-order{padding:12px}
+.replay #score{font-size:14px}
+}

@@ -1,0 +1,7 @@
+[Unit]
+Description=Check BTC Lab certificate after boot and twice daily
+[Timer]
+OnBootSec=40
+OnUnitActiveSec=12h
+[Install]
+WantedBy=timers.target

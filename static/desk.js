@@ -11,8 +11,7 @@
   const kindButtons = [...desk.querySelectorAll("button[data-kind]")];
   let history = new URL(location.href).searchParams.has("ok") ? "all" : "pending";
 
-  const limitLabel = document.querySelector("#desk-limit-label");
-  const limit = limitLabel.querySelector("input");
+  const limit = document.querySelector("#desk-limit-label input");
   const panels = [...document.querySelectorAll("[data-panel]")];
   const buttons = [...document.querySelectorAll("button[data-mode]")];
   function choose(mode) {
@@ -21,9 +20,27 @@
   }
   buttons.forEach(button => button.addEventListener("click", () => choose(button.dataset.mode)));
   choose(desk.dataset.mode || "spot");
+  const rejection = document.getElementById("margin-error");
+  if (rejection) {
+    const form = rejection.closest("form");
+    window.addEventListener("load", () => {
+      rejection.focus({preventScroll:true});
+      rejection.scrollIntoView({block:"center"});
+    }, {once:true});
+    form.addEventListener("input", () => {
+      rejection.remove();
+      form.elements.margin.removeAttribute("aria-describedby");
+    }, {once:true});
+  }
   function toggleLimit() {
-    limitLabel.hidden = kind.value !== "limit";
-    limit.required = !limitLabel.hidden;
+    const isLimit = kind.value === "limit";
+    limit.disabled = !isLimit;
+    limit.required = isLimit;
+    document.querySelector("#price-caption").textContent = isLimit ? "지정가 · 1개당 가격 (원)" : "주문 가격 (원)";
+    limit.placeholder = isLimit ? "예: 110,000,000" : "시장가 · 현재 호가로 체결";
+    if (!isLimit) limit.value = "";
+    if (isLimit) submit.textContent = "지정가 " + (kind.form.elements.side.value === "buy" ? "매수" : "매도");
+    else submit.textContent = "시장가 " + (kind.form.elements.side.value === "buy" ? "매수" : "매도");
     kindButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.kind === kind.value)));
     orderHint.textContent = kind.value === "market"
       ? "지금 체결할 수 있는 상대 호가를 사용해요."
@@ -39,6 +56,50 @@
   const allButton = desk.querySelector("[data-sell-all]");
   const shares = [...desk.querySelectorAll("button[data-share]")];
   const balance = () => document.querySelector("#desk-available").dataset;
+  const marginInput = desk.querySelector('input[name="margin"]');
+  const multiplier = marginInput.form.elements.multiplier;
+  const marginButtons = [...desk.querySelectorAll("[data-margin-share]")];
+  const marginPreview = document.getElementById("margin-preview");
+  let selectedShare = null;
+  function showMarginChoices(apply = false) {
+    const table = JSON.parse(document.getElementById("ticket-margin-cash").dataset.choices);
+    const options = table[multiplier.value];
+    const option = options?.[selectedShare];
+    if (apply && option) {
+      marginInput.value = String(option[0]);
+      if (rejection) {
+        rejection.remove();
+        marginInput.removeAttribute("aria-describedby");
+      }
+    }
+    if (!option || String(option[0]) !== marginInput.value) selectedShare = null;
+    for (const button of marginButtons) {
+      const pct = button.dataset.marginShare;
+      button.disabled = !options?.[pct];
+      button.setAttribute("aria-pressed", String(pct === selectedShare));
+    }
+    if (selectedShare) {
+      const [amount, fee] = option;
+      marginPreview.textContent = "증거금 " + amount.toLocaleString("ko-KR") +
+        "원 + 진입 수수료 " + fee.toLocaleString("ko-KR") +
+        "원 · 합계 " + (amount + fee).toLocaleString("ko-KR") + "원";
+    } else {
+      marginPreview.textContent = !options ? "최신 시세를 기다리고 있어요." :
+        !options[100] ? "최소 증거금 1,000원과 진입 수수료가 필요해요." :
+        "주문 가능 원화에서 진입 수수료를 뺀 증거금을 입력해요.";
+    }
+  }
+  for (const button of marginButtons) button.addEventListener("click", () => {
+    selectedShare = button.dataset.marginShare;
+    showMarginChoices(true);
+  });
+  multiplier.addEventListener("change", () => showMarginChoices(true));
+  marginInput.addEventListener("input", () => {
+    selectedShare = null;
+    showMarginChoices();
+  });
+  document.addEventListener("studio-refresh", () => showMarginChoices());
+  showMarginChoices();
   const units = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 8 });
   const estimate = document.querySelector("#desk-estimate");
   const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
@@ -48,10 +109,30 @@
   let latestBook;
   let stateBusy = false;
 
+  const numeric = input => Number(input.value.replaceAll(",", "").trim());
   function updateEstimate() {
     const buying = side.value === "buy";
-    const amount = Number(buying ? amountKrw.value : quantity.value);
-    const price = kind.value === "limit" ? Number(limit.value)
+    const amount = numeric(buying ? amountKrw : quantity);
+    const funds = balance();
+    const available = Number(buying ? funds.availableCash : funds.availableSize);
+    const capacity = buying ? latestBook?.buy_cap : latestBook?.sell_cap;
+    let reason = "";
+    if (available <= 0) reason = buying
+      ? "주문 가능 원화가 0원이라 비율을 선택할 수 없어요. 가상 자금을 추가하거나 보유 코인을 매도하세요."
+      : "매도 가능한 " + desk.dataset.asset + " 수량이 없어요. 보유량과 미체결 주문을 확인하세요.";
+    else if (amount > available) reason = buying
+      ? "주문 가능 금액은 " + number.format(available) + "원이에요. 금액을 줄이거나 가상 자금을 추가하세요."
+      : "매도 가능 수량은 " + units.format(available) + " " + desk.dataset.asset + "예요.";
+    else if (kind.value === "market" && capacity > 0 && amount > capacity)
+      reason = "현재 호가 잔량으로는 최대 약 " + (buying ? number.format(capacity) + "원" : units.format(capacity) + " " + desk.dataset.asset) + "까지 가능해요. 주문을 줄이거나 지정가를 선택하세요.";
+    estimate.classList.toggle("error", Boolean(reason));
+    submit.disabled = Boolean(reason);
+    if (reason) { estimate.textContent = reason; return; }
+    if (kind.value === "limit" && !(numeric(limit)>0)) {
+      estimate.textContent = "원하는 코인 1개 가격을 입력하거나 호가창에서 가격을 누르세요.";
+      return;
+    }
+    const price = kind.value === "limit" ? numeric(limit)
       : latestBook?.levels[0]?.[buying ? "ask_price" : "bid_price"];
     if (!(amount > 0 && price > 0)) {
       estimate.textContent = buying ? "매수 금액을 입력하면 예상 수량이 나와요." : "매도 수량을 입력하면 예상 금액이 나와요.";
@@ -97,7 +178,7 @@
 
   function syncSide() {
     sideButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.side === side.value)));
-    submit.textContent = side.value === "buy" ? "가상 매수" : "가상 매도";
+    toggleLimit();
     submit.dataset.side = side.value;
     desk.querySelectorAll("[data-spot-input]").forEach(group => {
       group.hidden = group.dataset.spotInput !== side.value;
@@ -115,12 +196,14 @@
   kindButtons.forEach(button => button.addEventListener("click", () => {
     kind.value = button.dataset.kind;
     toggleLimit();
+    if (!limit.disabled) limit.focus({preventScroll:true});
     updateEstimate();
   }));
   side.addEventListener("change", syncSide);
   syncSide();
   updateShortcuts();
   kind.form.addEventListener("input", updateEstimate);
+  updateEstimate();
   document.addEventListener("btc-order-book", event => {
     latestBook = event.detail;
     updateEstimate();
@@ -181,6 +264,9 @@
       const response = await fetch(desk.dataset.pageUrl);
       if (!response.ok) throw new Error("state");
       const documentCopy = new DOMParser().parseFromString(await response.text(), "text/html");
+      if (documentCopy.querySelector(".desk")?.dataset.view !== desk.dataset.view) {
+        location.replace(desk.dataset.pageUrl); return;
+      }
       document.querySelectorAll("[data-refresh]").forEach(section => {
         const next = documentCopy.getElementById(section.id);
         if (next && !section.contains(document.activeElement) && !section.isEqualNode(next)) section.replaceWith(next);
